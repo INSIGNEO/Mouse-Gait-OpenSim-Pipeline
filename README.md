@@ -9,7 +9,7 @@ Register segmented mouse hindlimb bones and experimental marker positions to a t
 
 Update marker locations in the OpenSim model
 
-Scale bones and muscles coordinate according to the segmented bones registered
+Scale bones, muscles coordinate, wrapping objects, and joint coordinate system location according to the segmented bones registered
 
 Import Vicon C3D files
 
