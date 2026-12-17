@@ -16,31 +16,37 @@ unit_conversion = 0.1; % CT(mm) to OpenSim(cm)
 osim_input_file = "../Model_mouse_right.osim";
 
 output_folder = strcat(mouse_name,'/Model_data/');
-output_file = fullfile(output_folder, ...
-    sprintf('Model_mouse_right_markers.osim'));
+
+if anatomicalScaling == true
+    output_file = fullfile(output_folder, ...
+        sprintf('Model_mouse_right_markers_scaled.osim'));
+else
+    output_file = fullfile(output_folder, ...
+        sprintf('Model_mouse_right_markers.osim'));
+end
 
 % ---- MANUAL PRE-ROTATION (DEGREES) ----
 % Adjust these if the CT bone is "upside down" or "sideways" vs OpenSim
 % [Roll(X), Pitch(Y), Yaw(Z)]
 rot_adjust.pelvis = [90, 90, 90];
-rot_adjust.thigh_r  = [90, 0, 0];  % e.g., [90, 0, 0] if rotated 90 deg on X
-rot_adjust.leg_r  = [0, 90, 180];
-rot_adjust.foot_r   = [0, 90, 180]; % [0, 180, 180]
+rot_adjust.thigh_r = [90, 0, 0];  % e.g., [90, 0, 0] if rotated 90 deg on X
+rot_adjust.leg_r = [0, 90, 180];
+rot_adjust.foot_r = [0, 90, 180]; % [0, 180, 180]
 
 full_path = strcat(mouse_age,'/',mouse_name,'/CT_data');
 cd(full_path)
 % File definitions
-bones.pelvis.ct = "CT_Right_Pelvis.stl"; bones.pelvis.osim = "../../../STL_opensim/Original_right_pelvis.stl";
-bones.thigh_r.ct  = "CT_Right_Femur.stl";  bones.thigh_r.osim  = "../../../STL_opensim/femur_r.stl";
-bones.leg_r.ct  = "CT_Right_Tibia.stl";  bones.leg_r.osim  = "../../../STL_opensim/tibfib_r.stl";
-bones.foot_r.ct   = "CT_Right_Foot.stl";   bones.foot_r.osim   = "../../../STL_opensim/full_foot_r.stl";
+bones.pelvis.ct = "CT_Right_Pelvis.stl";  bones.pelvis.osim = "../../../STL_opensim/Original_right_pelvis.stl";
+bones.thigh_r.ct  = "CT_Right_Femur.stl"; bones.thigh_r.osim  = "../../../STL_opensim/femur_and_patella_r.stl";
+bones.leg_r.ct  = "CT_Right_Tibia.stl";   bones.leg_r.osim  = "../../../STL_opensim/tibfib_r.stl";
+bones.foot_r.ct   = "CT_Right_Foot.stl";  bones.foot_r.osim   = "../../../STL_opensim/full_foot_r.stl";
 
-markers.Right_Illiac.file = "CT_Marker_RASIS.stl";       markers.Right_Illiac.bone = "pelvis";
+markers.Right_Illiac.file = "CT_Marker_RASIS.stl";      markers.Right_Illiac.bone = "pelvis";
 markers.Right_Hip.file   = "CT_Marker_Right_Hip.stl";   markers.Right_Hip.bone   = "pelvis";
 markers.Left_Illiac.file = "CT_Marker_LASIS.stl";       markers.Left_Illiac.bone = "pelvis";
 markers.Right_Knee.file  = "CT_Marker_Right_Knee.stl";  markers.Right_Knee.bone  = "thigh_r";
 markers.Right_Ankle.file = "CT_Marker_Right_Ankle.stl"; markers.Right_Ankle.bone = "leg_r";
-markers.Right_Met.file   = "CT_Marker_Right_Foot.stl";   markers.Right_Met.bone   = "foot_r";
+markers.Right_Met.file   = "CT_Marker_Right_Foot.stl";  markers.Right_Met.bone   = "foot_r";
 
 bone_names = fieldnames(bones);
 marker_names = fieldnames(markers);
@@ -115,6 +121,10 @@ for i = 1:length(bone_names)
     % Scale Factor = CT / OpenSim
     % Using a safety check to avoid division by zero
     scale_xyz = ct_dim ./ os_dim;
+    if i==4
+        scale_xyz(1) = 1;
+        scale_xyz(3) = 1;
+    end
     bone_scales.(name) = scale_xyz;
     
     fprintf("%s Scale Factors: [X:%.4f, Y:%.4f, Z:%.4f]\n", name, scale_xyz(1), scale_xyz(2), scale_xyz(3));
@@ -176,24 +186,27 @@ if anatomicalScaling == true
     % File and folder names
     vtpNames = {"../STL_opensim/Pelvis_r.vtp",
                 "../STL_opensim/femur_r.vtp",
-                "../STL_opensim/patella_r.vtp",
                 "../STL_opensim/tibfib_r.vtp",
+                "../STL_opensim/patella_r.vtp",
                 "../STL_opensim/foot_r.vtp",
                 "../STL_opensim/phalanges_r.vtp"};
-    
+   
     vtpScaleFactors = [bone_scales.pelvis;
                        bone_scales.thigh_r;
                        bone_scales.leg_r;
                        bone_scales.leg_r;
                        bone_scales.foot_r;
                        bone_scales.foot_r];
+
+    meshNodeID = [3177, 8634, 14239, 14239, 27152, 27152]; % control nodes to ensure the joint are articulated correctly
     
-    vtpOutputNames = {'pelvis','femur','patella','tibia','foot','toes'};
+    vtpOutputNames = {'pelvis','femur','tibia','patella','foot','toes'};
     
     output_vtp = strcat(output_folder,'Geometry/');
     scaled_mesh_folder = output_vtp;
     
     scaledMeshMatrix = cell(length(vtpNames),1);
+    translation_shift_1 = 0;
     
     for ivtp = 1:length(vtpNames)
         % Output VTP file
@@ -211,11 +224,34 @@ if anatomicalScaling == true
         vertices = mesh.points;
         
         %% 2. Scale vertices around their centroid
-        centroid = mean(vertices, 1);
+        if ivtp ~= 4 && ivtp ~= 6
+            centroid = mean(vertices, 1);
+        end
         
-        vertices_scaled = ...
-            (vertices - centroid) .* reshape(vtpScaleFactors(ivtp,:), 1, 3) + centroid;
+        vertices_centered = (vertices - centroid);
+        vertices_centered_scaled = (vertices - centroid) .* reshape(vtpScaleFactors(ivtp,:), 1, 3);
+        if ivtp ~= 4 && ivtp ~= 6 % scale the patella and the toes like the tibia and the foot
+            translation_shift_2 = translation_shift_1 + (vertices_centered_scaled(meshNodeID(ivtp),2) - vertices_centered(meshNodeID(ivtp),2));
+            if ivtp>1
+                translation_shift_1 = translation_shift_2 - (min(vertices_centered_scaled(:,2)) - min(vertices_centered(:,2)));
+            end
+        end
+
+        if ivtp == 5
+        translation_shift_foot = (vertices_centered_scaled(meshNodeID(ivtp),1) - vertices_centered(meshNodeID(ivtp),1));
+        end
+
+        vertices_scaled = (vertices - centroid) .* reshape(vtpScaleFactors(ivtp,:), 1, 3) + centroid;
+        vertices_scaled(:,2) = vertices_scaled(:,2) - translation_shift_2;
         
+        if ivtp>=5
+            vertices_scaled(:,1) = vertices_scaled(:,1) - translation_shift_foot;
+        end
+        
+        % Store the translation shift 
+        translation_shift_muscle(ivtp) = translation_shift_2;
+        translation_shift_marker(ivtp) = translation_shift_1;
+
         % Replace only the vertex coordinates.
         % Preserve connectivity and associated mesh data.
         mesh.points = vertices_scaled;
@@ -225,8 +261,6 @@ if anatomicalScaling == true
     
         fprintf('Saved scaled VTP mesh:\n%s\n', scaled_mesh_file);
     
-    
-        
         % Read VTP file
         vtp_text = fileread(scaled_mesh_file);
     
@@ -296,13 +330,46 @@ if anatomicalScaling == true
             end
         end
     end
+
+    %% Update scaled marker coordinates
+    % Keep the translation corresponding to the correct markers and bones
+    translation_shift_marker = [translation_shift_marker(1),... 
+                                translation_shift_marker(1),... 
+                                translation_shift_marker(1),... 
+                                translation_shift_marker(2),... 
+                                translation_shift_marker(3),... 
+                                translation_shift_marker(5)];
+
+    for k = 0:all_markers.getLength - 1
+        this_marker = all_markers.item(k);
+        
+        % Get the name of the marker from the XML attribute
+        xml_marker_name = char(this_marker.getAttribute('name'));
+        
+        % Check if this marker matches any in our 'results' table
+        match_idx = find(strcmp(marker_names, xml_marker_name));
+        
+        if ~isempty(match_idx)
+            % Get the new coordinates
+            new_coords = results(match_idx, :)./100;
+            if k == all_markers.getLength - 1
+                new_coords_str = sprintf('%.8f %.8f %.8f', new_coords(1) - translation_shift_foot/100, new_coords(2) - translation_shift_marker(k+1)/100, new_coords(3));
+            else
+                new_coords_str = sprintf('%.8f %.8f %.8f', new_coords(1), new_coords(2) - translation_shift_marker(k+1)/100, new_coords(3));
+            end
+            
+            % Find the <location> tag within this marker
+            location_node = this_marker.getElementsByTagName('location').item(0);
+            
+            if ~isempty(location_node)
+                % Update the text inside the <location> tag
+                location_node.getFirstChild.setData(new_coords_str);
+                fprintf("Updated %s in XML to: [%s]\n", xml_marker_name, new_coords_str);
+            end
+        end
+    end
     
-    %% ---- SCALE MUSCLE PATH POINTS ----
-    % Assumptions:
-    % 1. Muscle path-point coordinates are in their parent body's local frame.
-    % 2. body_centroids_local contains each mesh centroid expressed in
-    %    the corresponding OpenSim body-local frame.
-    % 3. Centroids and path-point coordinates use the same units.
+    %% ---- SCALE MUSCLE PATH POINTS AND WRAPPING OBJECTS----
     
     % ---- CALCULATE BODY CENTROIDS FROM VTP MESHES ----
     
@@ -311,7 +378,23 @@ if anatomicalScaling == true
     
     body_centroids_local = struct();
     
-    for i = 1:numel(body_names)
+    % Map body names to their corresponding scaling factors.
+    body_scale_map = struct();
+    body_scale_map.Pelvis = bone_scales.pelvis;
+    body_scale_map.Thigh_r = bone_scales.thigh_r;
+    body_scale_map.Leg_r = bone_scales.leg_r;
+    body_scale_map.Foot_r = bone_scales.foot_r;
+    body_scale_map.Toes_r = bone_scales.foot_r;
+
+    % Map body names to their corresponding translation to update the other elements.
+    body_translation_map = struct();
+    body_translation_map.Pelvis = [0, translation_shift_muscle(1), 0];
+    body_translation_map.Thigh_r = [0, translation_shift_muscle(2), 0];
+    body_translation_map.Leg_r = [0, translation_shift_muscle(3), 0];
+    body_translation_map.Foot_r = [translation_shift_foot, translation_shift_muscle(5), 0];
+    body_translation_map.Toes_r = [translation_shift_foot, translation_shift_muscle(5), 0];
+
+    for i = 1:numel(body_names)-1
     
         body_name = body_names{i};
     
@@ -337,18 +420,119 @@ if anatomicalScaling == true
             body_centroids_local.(body_name)(2), ...
             body_centroids_local.(body_name)(3));
     end
+    % Associate the same centroid to the Toes for the same scaling
+    body_centroids_local.Toes_r = body_centroids_local.Foot_r;
     
-    % Map body names to their corresponding scaling factors.
-    body_scale_map = struct();
-    body_scale_map.Pelvis = bone_scales.pelvis;
-    body_scale_map.Thigh_r = bone_scales.thigh_r;
-    body_scale_map.Leg_r = bone_scales.leg_r;
-    body_scale_map.Foot_r = bone_scales.foot_r;
-    body_scale_map.Toes_r = bone_scales.foot_r;
+    %% Modify the wrapping objects location
     
-    % These centroids must be calculated in the local body frames.
-    % Example structure:
-    % body_centroids_local.thigh_r = [cx, cy, cz];
+    %% Loop through bodies
+    for i = 1:length(body_names)
+        currentBodyName = body_names{i};
+    
+        % Find all Body elements
+        bodyElements = dom.getElementsByTagName('Body');
+    
+        for b = 0:bodyElements.getLength()-1
+    
+            bodyElement = bodyElements.item(b);
+    
+            % Check body name
+            if ~strcmp(char(bodyElement.getAttribute('name')), ...
+                       currentBodyName)
+                continue
+            end
+    
+            fprintf('\nProcessing body: %s\n', currentBodyName);
+    
+            % Centroid, scale and translation for this parent body.
+            c = body_centroids_local.(currentBodyName)*0.01;
+            s = body_scale_map.(currentBodyName);
+            t = body_translation_map.(currentBodyName)*0.01;
+    
+            % Find WrapObjectSet belonging to this body
+            wrapSets = bodyElement.getElementsByTagName('WrapObjectSet');
+    
+            if wrapSets.getLength() == 0
+                fprintf('No wrapping objects found.\n');
+                continue
+            end
+    
+            wrapSet = wrapSets.item(0);
+    
+            % Find all wrapping objects inside this WrapObjectSet
+            objects = wrapSet.getElementsByTagName('objects');
+    
+            if objects.getLength() == 0
+                continue
+            end
+    
+            wrapObjects = objects.item(0).getChildNodes();
+    
+            %% Loop through wrapping objects
+    
+            for j = 0:wrapObjects.getLength()-1
+    
+                wrapObject = wrapObjects.item(j);
+    
+                % Ignore text nodes and comments
+                if wrapObject.getNodeType() ~= wrapObject.ELEMENT_NODE
+                    continue
+                end
+
+                % Make the object active in the model
+
+                activeElements = wrapObject.getElementsByTagName('active');
+                
+                if activeElements.getLength() > 0
+                    activeElements.item(0).setTextContent('true');
+                end
+    
+                % Get wrapping object name and type
+                wrapName = char(wrapObject.getAttribute('name'));
+                wrapType = char(wrapObject.getNodeName());
+    
+                % Only process cylinders, spheres and ellipsoids
+                if ~ismember(wrapType, ...
+                        {'WrapCylinder','WrapSphere','WrapEllipsoid'})
+                    continue
+                end
+    
+                % Find translation element
+                translationElements = ...
+                    wrapObject.getElementsByTagName('translation');
+    
+                if translationElements.getLength() == 0
+                    warning('No translation found for %s', wrapName);
+                    continue
+                end
+    
+                translationElement = translationElements.item(0);
+    
+                % Read existing translation
+                oldTranslation = sscanf( ...
+                    char(translationElement.getTextContent()), '%f')';
+    
+                % Calculate new translation
+                newTranslation = (oldTranslation - (c+t)) .* s + c;
+    
+                % Update XML element
+                newTranslationString = sprintf('%.10g %.10g %.10g', ...
+                    newTranslation(1), ...
+                    newTranslation(2), ...
+                    newTranslation(3));
+    
+                translationElement.setTextContent(newTranslationString);
+    
+                fprintf('  %s (%s): %s -> %s\n', ...
+                    wrapName, wrapType, ...
+                    mat2str(oldTranslation), ...
+                    mat2str(newTranslation));
+    
+            end
+        end
+    end
+
+    %% Modify muscle points location
     
     point_types = {'PathPoint', ...
                    'ConditionalPathPoint', ...
@@ -409,13 +593,14 @@ if anatomicalScaling == true
                 continue
             end
     
-            % Centroid and scale for this parent body.
+            % Centroid, scale, and translation for this parent body.
             c = body_centroids_local.(body_name)*0.01;
             s = body_scale_map.(body_name);
+            t = body_translation_map.(body_name)*0.01;
     
             % Scale around the body-specific mesh centroid.
-            xyz_scaled = (xyz - c) .* s + c;
-    
+            xyz_scaled = (xyz - (c+t)) .* s + c;
+
             % Write the new coordinates.
             new_location = sprintf('%.10f %.10f %.10f', ...
                 xyz_scaled(1), xyz_scaled(2), xyz_scaled(3));
@@ -425,6 +610,108 @@ if anatomicalScaling == true
             fprintf('Scaled %s point on %s\n', ...
                 point_types{p}, body_name);
     
+        end
+    end
+
+    %% Modify joint coordinate system translations
+
+    % Find all joints
+    jointTypes = {'CustomJoint', 'PinJoint', 'WeldJoint', ...
+                  'UniversalJoint', 'BallJoint', 'FreeJoint'};
+
+    % Translation matrix for the joint csys
+    translation_csys = [0, translation_shift_muscle(1), 0;...
+                        0, translation_shift_muscle(1), 0;...
+                        0, translation_shift_muscle(2), 0;...
+                        0, translation_shift_muscle(3), 0;...
+                        translation_shift_foot, translation_shift_muscle(5), 0];
+    
+    % Centroids
+    centroids_csys = [body_centroids_local.Pelvis;
+                      body_centroids_local.Pelvis;
+                      body_centroids_local.Thigh_r;
+                      body_centroids_local.Leg_r;
+                      body_centroids_local.Foot_r;];
+
+    % Scaling factors
+    scaling_csys = [body_scale_map.Pelvis;
+                      body_scale_map.Pelvis;
+                      body_scale_map.Thigh_r;
+                      body_scale_map.Leg_r;
+                      body_scale_map.Foot_r;];
+
+    % Joint names
+    jointNames = {'PelvisToGround'
+                  'Hip_r'
+                  'Knee_r'
+                  'Ankle_r'
+                  'MTP_r'};
+    
+    for t = 1:length(jointTypes)
+    
+        jointElements = dom.getElementsByTagName(jointTypes{t});
+    
+        for j = 0:jointElements.getLength()-1
+    
+            jointElement = jointElements.item(j);
+    
+            jointName = char(jointElement.getAttribute('name'));
+    
+            % Find corresponding joint in translation matrix
+            idx = find(strcmp(jointNames, jointName), 1);
+    
+            if isempty(idx)
+                continue
+            end
+    
+            % Centroid, scale, and translation for this parent body.
+            c = centroids_csys(idx,:)*0.01;
+            s = scaling_csys(idx,:);
+            translation = translation_csys(idx,:)*0.01;
+    
+            % Retrieve PhysicalOffsetFrames belonging to this joint
+            frameElements = ...
+                jointElement.getElementsByTagName('PhysicalOffsetFrame');
+    
+            fprintf('\nProcessing joint: %s\n', jointName);
+    
+            % Apply same translation to both frames
+            for f = 0:frameElements.getLength()-1
+    
+                frameElement = frameElements.item(f);
+    
+                frameName = char(frameElement.getAttribute('name'));
+    
+                % Find translation element
+                translationElements = ...
+                    frameElement.getElementsByTagName('translation');
+    
+                if translationElements.getLength() == 0
+                    warning('No translation found for frame %s', frameName);
+                    continue
+                end
+    
+                translationElement = translationElements.item(0);
+    
+                % Read existing translation
+                oldTranslation = sscanf( ...
+                    char(translationElement.getTextContent()), '%f')';
+    
+                % Calculate new translation
+                newTranslation = (oldTranslation - (c+translation)) .* s + c;
+    
+                % Update XML
+                newTranslationString = sprintf('%.10g %.10g %.10g', ...
+                    newTranslation(1), ...
+                    newTranslation(2), ...
+                    newTranslation(3));
+    
+                translationElement.setTextContent(newTranslationString);
+    
+                fprintf('  Frame: %s\n', frameName);
+                fprintf('  Old: %s\n', mat2str(oldTranslation));
+                fprintf('  New: %s\n', mat2str(newTranslation));
+            end
         end
     end
 end
