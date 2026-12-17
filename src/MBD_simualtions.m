@@ -316,7 +316,7 @@ function arr = osimVecToArray(vec)
     end
 end
 
-% Copy the outpus file
+% Copy the output files
 muscleForcesFile = 'Output_files/SO_StaticOptimization_force.sto';
 jointForcesFile = 'Output_files/Joint_condition_ReactionLoads.sto';
 newMuscleForcesFile = strcat(mouse_age,'/',mouse_name,'/Model_data/muscle_forces.sto');
